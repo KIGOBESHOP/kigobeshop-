@@ -278,7 +278,10 @@ export default function ManualSalesPage() {
       if (saleError) throw saleError;
 
       // Actualizar stock de cada producto.
-      for (const product of updatedStocks.values()) {
+     const updatedStockProducts = Array.from(updatedStocks.values());
+
+for (let i = 0; i < updatedStockProducts.length; i++) {
+  const product = updatedStockProducts[i];
         const { error } = await supabase
           .from("products")
           .update({ stock: product.stock })
