@@ -6,7 +6,7 @@ import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
 type Product = {
-  id: string;
+  id: number | string;
   name: string;
   image?: string;
   price?: number;
@@ -16,7 +16,7 @@ type Product = {
 };
 
 type SaleItem = {
-  product_id: string;
+  product_id: number | string;
   name: string;
   color: string;
   size: string;
@@ -66,11 +66,11 @@ export default function ManualSalesPage() {
     const { data, error } = await supabase
       .from("products")
       .select("id, name, image, price, variants, sizes, stock")
-      .order("name");
+      .order("name", { ascending: true });
 
     if (error) {
       console.error(error);
-      alert("No se pudieron cargar los productos.");
+      alert("No se han podido cargar los productos.");
     } else {
       setProducts(data ?? []);
     }
@@ -78,23 +78,26 @@ export default function ManualSalesPage() {
     setLoading(false);
   }
 
-  const selectedProduct = products.find((p) => p.id === productId);
+  // IMPORTANTE: los IDs de Supabase son numéricos.
+  const selectedProduct = products.find(
+    (p) => String(p.id) === String(productId)
+  );
 
   const colors =
-    selectedProduct?.variants?.length
+    selectedProduct?.variants && selectedProduct.variants.length > 0
       ? selectedProduct.variants
-          .filter((v: any) => v.color)
-          .map((v: any) => v.color)
+          .filter((variant: any) => variant?.color)
+          .map((variant: any) => variant.color)
       : ["Único"];
 
   const selectedVariant = selectedProduct?.variants?.find(
-    (v: any) => v.color === color
+    (variant: any) => variant.color === color
   );
 
   const sizes =
-    selectedVariant?.sizes?.length
+    selectedVariant?.sizes && selectedVariant.sizes.length > 0
       ? selectedVariant.sizes
-      : selectedProduct?.sizes?.length
+      : selectedProduct?.sizes && selectedProduct.sizes.length > 0
         ? selectedProduct.sizes
         : ["Única"];
 
@@ -102,21 +105,50 @@ export default function ManualSalesPage() {
     selectedProduct?.stock?.[color]?.[size] ?? 0
   );
 
+  const alreadyAdded = cart
+    .filter(
+      (item) =>
+        String(item.product_id) === String(productId) &&
+        item.color === color &&
+        item.size === size
+    )
+    .reduce((sum, item) => sum + item.quantity, 0);
+
+  const remainingStock = Math.max(0, availableStock - alreadyAdded);
+
   function changeProduct(id: string) {
     setProductId(id);
     setColor("");
     setSize("");
-    setPrice("");
+    setQuantity(1);
+
+    const product = products.find((p) => String(p.id) === String(id));
+    setPrice(product?.price != null ? String(product.price) : "");
   }
 
   function addToCart() {
-    if (!selectedProduct || !color || !size || !price) {
-      alert("Selecciona producto, color, talla y precio.");
+    if (!selectedProduct) {
+      alert("Selecciona un producto.");
       return;
     }
 
-    if (quantity < 1 || quantity > availableStock) {
-      alert(`Solo quedan ${availableStock} unidades disponibles.`);
+    if (!color || !size) {
+      alert("Selecciona color y talla.");
+      return;
+    }
+
+    if (price === "" || Number(price) < 0) {
+      alert("Introduce un precio válido.");
+      return;
+    }
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      alert("Introduce una cantidad válida.");
+      return;
+    }
+
+    if (quantity > remainingStock) {
+      alert(`Solo quedan ${remainingStock} unidades disponibles.`);
       return;
     }
 
@@ -154,50 +186,83 @@ export default function ManualSalesPage() {
     }
 
     if (!user) {
-      alert("Tu sesión ha caducado.");
+      alert("Tu sesión ha caducado. Inicia sesión de nuevo.");
       return;
     }
+
+    const confirmed = window.confirm(
+      `¿Confirmar venta por ${total.toFixed(2)} €?\n\nSe descontará el stock.`
+    );
+
+    if (!confirmed) return;
 
     setLoading(true);
 
     try {
-      // Comprobar nuevamente el stock antes de vender
+      // Volvemos a leer el stock actualizado desde Supabase.
+      const productIds = [...new Set(cart.map((item) => item.product_id))];
+
+      const { data: currentProducts, error: stockError } = await supabase
+        .from("products")
+        .select("id, name, stock")
+        .in("id", productIds);
+
+      if (stockError) throw stockError;
+
+      // Validar stock de todos los artículos antes de descontar.
       for (const item of cart) {
-        const product = products.find((p) => p.id === item.product_id);
+        const product = currentProducts?.find(
+          (p) => String(p.id) === String(item.product_id)
+        );
+
         const currentStock = Number(
           product?.stock?.[item.color]?.[item.size] ?? 0
         );
 
-        if (currentStock < item.quantity) {
+        const quantityForVariant = cart
+          .filter(
+            (cartItem) =>
+              String(cartItem.product_id) === String(item.product_id) &&
+              cartItem.color === item.color &&
+              cartItem.size === item.size
+          )
+          .reduce((sum, cartItem) => sum + cartItem.quantity, 0);
+
+        if (currentStock < quantityForVariant) {
           throw new Error(
-            `Stock insuficiente para ${item.name} (${item.color}, ${item.size}).`
+            `Stock insuficiente para ${item.name} (${item.color}, ${item.size}). Disponible: ${currentStock}`
           );
         }
       }
 
-      // Descontar stock
-      for (const item of cart) {
-        const product = products.find((p) => p.id === item.product_id);
-        if (!product) continue;
+      // Preparar el nuevo stock agrupado por producto.
+      const updatedStocks = new Map<string, any>();
 
-        const newStock = { ...(product.stock ?? {}) };
-        const colorStock = { ...(newStock[item.color] ?? {}) };
+      for (const item of cart) {
+        const key = String(item.product_id);
+
+        if (!updatedStocks.has(key)) {
+          const product = currentProducts?.find(
+            (p) => String(p.id) === key
+          );
+
+          updatedStocks.set(key, {
+            id: item.product_id,
+            stock: { ...(product?.stock ?? {}) },
+          });
+        }
+
+        const current = updatedStocks.get(key);
+        const colorStock = { ...(current.stock[item.color] ?? {}) };
 
         colorStock[item.size] =
           Number(colorStock[item.size] ?? 0) - item.quantity;
 
-        newStock[item.color] = colorStock;
-
-        const { error } = await supabase
-          .from("products")
-          .update({ stock: newStock })
-          .eq("id", item.product_id);
-
-        if (error) throw error;
+        current.stock[item.color] = colorStock;
       }
 
-      // Guardar venta
-      const { data, error } = await supabase
+      // Guardar primero la venta.
+      const { data: sale, error: saleError } = await supabase
         .from("manual_sales")
         .insert({
           items: cart,
@@ -208,17 +273,39 @@ export default function ManualSalesPage() {
         .select()
         .single();
 
-      if (error) throw error;
+      if (saleError) throw saleError;
 
-      setSavedSale(data);
+      // Actualizar stock de cada producto.
+      for (const product of updatedStocks.values()) {
+        const { error } = await supabase
+          .from("products")
+          .update({ stock: product.stock })
+          .eq("id", product.id);
+
+        if (error) {
+          console.error(error);
+          alert(
+            "La venta se guardó, pero hubo un problema actualizando el stock. Revisa el inventario."
+          );
+          throw error;
+        }
+      }
+
+      setSavedSale(sale);
       setCart([]);
       setCustomer("");
+      setProductId("");
+      setColor("");
+      setSize("");
+      setPrice("");
+      setQuantity(1);
+
       await loadProducts();
 
-      alert("¡Venta registrada y stock actualizado! 💜");
+      alert("¡Venta registrada correctamente! 💜");
     } catch (error: any) {
       console.error(error);
-      alert(error.message || "No se pudo registrar la venta.");
+      alert(error.message || "No se pudo completar la venta.");
     }
 
     setLoading(false);
@@ -260,21 +347,23 @@ export default function ManualSalesPage() {
         </p>
 
         <button onClick={loadProducts} disabled={loading} style={buttonStyle}>
-          {loading ? "Actualizando..." : "Actualizar productos y stock"}
+          {loading ? "Actualizando..." : "🔄 Actualizar productos y stock"}
         </button>
 
         <div style={cardStyle}>
           <h2>➕ Añadir producto a la venta</h2>
 
           <label style={labelStyle}>Producto</label>
+
           <select
             value={productId}
             onChange={(e) => changeProduct(e.target.value)}
             style={inputStyle}
           >
             <option value="">Selecciona un producto</option>
+
             {products.map((p) => (
-              <option key={p.id} value={p.id}>
+              <option key={p.id} value={String(p.id)}>
                 {p.name}
               </option>
             ))}
@@ -283,6 +372,7 @@ export default function ManualSalesPage() {
           {selectedProduct && (
             <>
               <label style={labelStyle}>Color</label>
+
               <select
                 value={color}
                 onChange={(e) => {
@@ -292,6 +382,7 @@ export default function ManualSalesPage() {
                 style={inputStyle}
               >
                 <option value="">Selecciona color</option>
+
                 {colors.map((c: string) => (
                   <option key={c} value={c}>
                     {c}
@@ -299,36 +390,49 @@ export default function ManualSalesPage() {
                 ))}
               </select>
 
-              <label style={labelStyle}>Talla</label>
-              <select
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-                style={inputStyle}
-              >
-                <option value="">Selecciona talla</option>
-                {sizes.map((s: string) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+              {color && (
+                <>
+                  <label style={labelStyle}>Talla</label>
+
+                  <select
+                    value={size}
+                    onChange={(e) => setSize(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="">Selecciona talla</option>
+
+                    {sizes.map((s: string) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
 
               {color && size && (
                 <div style={stockBox}>
                   📦 Stock disponible: <strong>{availableStock}</strong>
+                  <br />
+                  🛒 Ya añadido a esta venta: <strong>{alreadyAdded}</strong>
+                  <br />
+                  ✅ Puedes añadir: <strong>{remainingStock}</strong>
                 </div>
               )}
 
               <label style={labelStyle}>Cantidad</label>
+
               <input
                 type="number"
                 min="1"
+                max={remainingStock || 1}
                 value={quantity}
                 onChange={(e) => setQuantity(Number(e.target.value))}
                 style={inputStyle}
               />
 
               <label style={labelStyle}>Precio de venta (€)</label>
+
               <input
                 type="number"
                 min="0"
@@ -360,6 +464,9 @@ export default function ManualSalesPage() {
                   <div>
                     {item.quantity} × {item.price.toFixed(2)} €
                   </div>
+                  <strong>
+                    {(item.quantity * item.price).toFixed(2)} €
+                  </strong>
                 </div>
 
                 <button
@@ -376,6 +483,7 @@ export default function ManualSalesPage() {
             </h2>
 
             <label style={labelStyle}>Nombre de la clienta (opcional)</label>
+
             <input
               value={customer}
               onChange={(e) => setCustomer(e.target.value)}
@@ -384,6 +492,7 @@ export default function ManualSalesPage() {
             />
 
             <label style={labelStyle}>Forma de pago</label>
+
             <select
               value={payment}
               onChange={(e) => setPayment(e.target.value)}
@@ -409,9 +518,11 @@ export default function ManualSalesPage() {
           <div style={cardStyle}>
             <h2>✅ Venta registrada</h2>
             <p>Ticket número: {savedSale.ticket_number}</p>
+
             <button onClick={printTicket} style={buttonStyle}>
               🧾 IMPRIMIR TICKET
             </button>
+
             <button
               onClick={() => setSavedSale(null)}
               style={{ ...buttonStyle, marginLeft: 10 }}
@@ -425,23 +536,34 @@ export default function ManualSalesPage() {
       {savedSale && (
         <div className="ticket">
           <div style={{ textAlign: "center" }}>
-            <h2>KIGOBESHOP</h2>
+            <h2 style={{ marginBottom: 4 }}>KIGOBESHOP</h2>
             <p>💜 Gracias por tu compra 💜</p>
           </div>
 
           <p>Ticket Nº {savedSale.ticket_number}</p>
-          <p>{new Date(savedSale.created_at).toLocaleString("es-ES")}</p>
+
+          <p>
+            {new Date(savedSale.created_at).toLocaleString("es-ES")}
+          </p>
+
+          {savedSale.customer_name && (
+            <p>Cliente: {savedSale.customer_name}</p>
+          )}
+
           <hr />
 
           {savedSale.items.map((item: SaleItem, index: number) => (
             <div key={index} style={{ marginBottom: 10 }}>
               <strong>{item.name}</strong>
+
               <div>
                 {item.color} · Talla {item.size}
               </div>
+
               <div>
                 {item.quantity} × {item.price.toFixed(2)} €
               </div>
+
               <div style={{ textAlign: "right" }}>
                 {(item.quantity * item.price).toFixed(2)} €
               </div>
@@ -449,20 +571,68 @@ export default function ManualSalesPage() {
           ))}
 
           <hr />
+
           <h2>TOTAL: {Number(savedSale.total).toFixed(2)} €</h2>
+
           <p>Pago: {savedSale.payment_method}</p>
 
-          {savedSale.customer_name && (
-            <p>Cliente: {savedSale.customer_name}</p>
-          )}
-
           <hr />
+
           <div style={{ textAlign: "center" }}>
             <p>¡Gracias por confiar en KigobeShop!</p>
             <p>Esperamos que disfrutes muchísimo de tu compra 💜</p>
           </div>
         </div>
       )}
+
+      <style jsx global>{`
+        @media print {
+          body {
+            background: white !important;
+          }
+
+          body * {
+            visibility: hidden !important;
+          }
+
+          .ticket,
+          .ticket * {
+            visibility: visible !important;
+          }
+
+          .ticket {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 58mm !important;
+            max-width: 58mm !important;
+            margin: 0 !important;
+            padding: 3mm !important;
+            color: black !important;
+            background: white !important;
+            font-family: Arial, sans-serif !important;
+            font-size: 11px !important;
+          }
+
+          .ticket h2 {
+            font-size: 16px !important;
+          }
+
+          .ticket p {
+            font-size: 11px !important;
+          }
+
+          .ticket hr {
+            border: none !important;
+            border-top: 1px dashed black !important;
+          }
+
+          @page {
+            margin: 0;
+            size: 58mm auto;
+          }
+        }
+      `}</style>
     </main>
   );
 }
