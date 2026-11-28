@@ -200,7 +200,9 @@ export default function ManualSalesPage() {
 
     try {
       // Volvemos a leer el stock actualizado desde Supabase.
-      const productIds = [...new Set(cart.map((item) => item.product_id))];
+     const productIds = Array.from(
+  new Set(cart.map((item) => item.product_id))
+);
 
       const { data: currentProducts, error: stockError } = await supabase
         .from("products")
