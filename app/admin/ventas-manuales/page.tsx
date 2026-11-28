@@ -42,6 +42,8 @@ export default function ManualSalesPage() {
 
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [savedSale, setSavedSale] = useState<any>(null);
+  const [sales, setSales] = useState<any[]>([]);
+  const [loadingSales, setLoadingSales] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -57,8 +59,27 @@ export default function ManualSalesPage() {
   }, []);
 
   useEffect(() => {
-    if (user) void loadProducts();
+    if (user) {
+      void loadProducts();
+      void loadSales();
+    }
   }, [user]);
+
+  async function loadSales() {
+    setLoadingSales(true);
+    const { data, error } = await supabase
+      .from("manual_sales")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Error cargando ventas manuales:", error);
+      alert("No se ha podido cargar el historial de ventas.");
+    } else {
+      setSales(data ?? []);
+    }
+    setLoadingSales(false);
+  }
 
   async function loadProducts() {
     setLoading(true);
@@ -306,6 +327,7 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
       setQuantity(1);
 
       await loadProducts();
+      await loadSales();
 
       alert("¡Venta registrada correctamente! 💜");
     } catch (error: any) {
@@ -315,6 +337,18 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
 
     setLoading(false);
   }
+
+  const todayKey = new Date().toLocaleDateString("es-ES");
+  const monthKey = `${new Date().getMonth()}-${new Date().getFullYear()}`;
+  const salesToday = sales.filter((sale) =>
+    new Date(sale.created_at).toLocaleDateString("es-ES") === todayKey
+  );
+  const salesThisMonth = sales.filter((sale) => {
+    const date = new Date(sale.created_at);
+    return `${date.getMonth()}-${date.getFullYear()}` === monthKey;
+  });
+  const totalToday = salesToday.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const totalThisMonth = salesThisMonth.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
 
   function printTicket() {
     window.print();
@@ -519,24 +553,62 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
           </div>
         )}
 
-        {savedSale && (
-          <div style={cardStyle}>
-            <h2>✅ Venta registrada</h2>
-            <p>Ticket número: {savedSale.ticket_number}</p>
+      </div>
 
-            <button onClick={printTicket} style={buttonStyle}>
-              🧾 IMPRIMIR TICKET
-            </button>
-
-            <button
-              onClick={() => setSavedSale(null)}
-              style={{ ...buttonStyle, marginLeft: 10 }}
-            >
-              Nueva venta
-            </button>
+      <div className="no-print" style={cardStyle}>
+        <h2>📋 Historial de ventas</h2>
+        <button onClick={loadSales} disabled={loadingSales} style={buttonStyle}>
+          {loadingSales ? "Actualizando historial..." : "🔄 Actualizar historial"}
+        </button>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 16 }}>
+          <div style={summaryBoxStyle}>
+            <div>💰 Vendido hoy</div>
+            <strong>{totalToday.toFixed(2)} €</strong>
+            <small>{salesToday.length} ventas</small>
           </div>
+          <div style={summaryBoxStyle}>
+            <div>📅 Vendido este mes</div>
+            <strong>{totalThisMonth.toFixed(2)} €</strong>
+            <small>{salesThisMonth.length} ventas</small>
+          </div>
+        </div>
+
+        {loadingSales ? (
+          <p>Cargando ventas...</p>
+        ) : sales.length === 0 ? (
+          <p>Aún no hay ventas registradas.</p>
+        ) : (
+          sales.map((sale) => (
+            <div key={sale.id} style={historyItemStyle}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <strong>🧾 Ticket #{sale.ticket_number}</strong>
+                <strong style={{ color: "#7e22ce" }}>{Number(sale.total).toFixed(2)} €</strong>
+              </div>
+              <small>{new Date(sale.created_at).toLocaleString("es-ES")}</small>
+              {sale.customer_name && <div>👤 {sale.customer_name}</div>}
+              <div>💳 {sale.payment_method}</div>
+              <div style={{ marginTop: 8 }}>
+                {(sale.items || []).map((item: SaleItem, index: number) => (
+                  <div key={index}>
+                    {item.quantity} × {item.name} — {item.color}, {item.size}
+                  </div>
+                ))}
+              </div>
+              <button onClick={() => setSavedSale(sale)} style={buttonStyle}>
+                🧾 Ver ticket / imprimir
+              </button>
+            </div>
+          ))
         )}
       </div>
+
+      {savedSale && (
+        <div className="no-print" style={{ ...cardStyle, border: "2px solid #a855f7" }}>
+          <h2>🧾 Ticket seleccionado #{savedSale.ticket_number}</h2>
+          <button onClick={printTicket} style={buttonStyle}>🖨️ Imprimir ticket</button>
+          <button onClick={() => setSavedSale(null)} style={{ ...buttonStyle, marginLeft: 10 }}>Cerrar ticket</button>
+        </div>
+      )}
 
       {savedSale && (
         <div className="ticket">
@@ -689,6 +761,24 @@ const stockBox: React.CSSProperties = {
   borderRadius: 8,
   marginTop: 10,
   color: "#6b21a8",
+};
+
+const summaryBoxStyle: React.CSSProperties = {
+  background: "#f3e8ff",
+  color: "#6b21a8",
+  padding: 14,
+  borderRadius: 10,
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
+};
+
+const historyItemStyle: React.CSSProperties = {
+  border: "1px solid #e9d5ff",
+  borderRadius: 10,
+  padding: 14,
+  marginTop: 14,
+  background: "#fff",
 };
 
 const cartItemStyle: React.CSSProperties = {
