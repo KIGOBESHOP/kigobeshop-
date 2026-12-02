@@ -89,6 +89,7 @@ export default function CollectionPage({ collection }: Props) {
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<number[]>([]);
   const [storageLoaded, setStorageLoaded] = useState(false);
+  const [cartPricesRefreshed, setCartPricesRefreshed] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -205,12 +206,38 @@ stock: p.stock ?? {},
     setStorageLoaded(true);
   }, []);
 
+  // Actualizar los datos de los productos guardados en el carrito con los
+  // precios y datos actuales de Supabase antes de sincronizar carritos abandonados.
   useEffect(() => {
-    if (!storageLoaded) return;
+    if (!storageLoaded || !dbProductsLoaded || dbProducts.length === 0) return;
+
+    setCart((previousCart) =>
+      previousCart.map((item) => {
+        const currentProduct = dbProducts.find(
+          (product) => String(product.id) === String(item.product?.id)
+        );
+
+        if (!currentProduct) return item;
+
+        return {
+          ...item,
+          product: {
+            ...item.product,
+            ...currentProduct,
+          },
+        };
+      })
+    );
+
+    setCartPricesRefreshed(true);
+  }, [storageLoaded, dbProductsLoaded, dbProducts]);
+
+  useEffect(() => {
+    if (!storageLoaded || !cartPricesRefreshed) return;
     localStorage.setItem("kigobeshop-cart", JSON.stringify(cart));
     localStorage.setItem("kigobeshop-favorites", JSON.stringify(favorites));
     void syncAnonymousCart(cart);
-  }, [cart, favorites, storageLoaded]);
+  }, [cart, favorites, storageLoaded, cartPricesRefreshed]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
