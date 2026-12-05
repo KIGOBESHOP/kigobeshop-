@@ -225,7 +225,7 @@ const [couponCode, setCouponCode] = useState("");
     autoComplete="off"
   />
 
-  <small>GRACIA510 · 10 % de descuento en productos.</small>
+  <small>Descuento exclusivo para clientes con tarjeta de segunda compra.</small>
 </div>
           {/* 05. Condiciones legales */}
           <div className="checkoutSection">
