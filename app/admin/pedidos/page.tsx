@@ -259,6 +259,46 @@ export default function PedidosPage() {
           <p><strong>Dirección:</strong> {[order.customer_address,order.customer_postal_code,order.customer_city].filter(Boolean).join(", ") || "No disponible"}</p>
           <p><strong>Total:</strong> {(Number(order.total_cents ?? 0) / 100).toFixed(2)} €</p>
           <p><strong>Estado del pago:</strong> {order.payment_status || "No disponible"}</p>
+          {order.coupon_code?.toUpperCase() === "GRACIA510" && (
+  <div style={{
+    background: "#f8f0fc",
+    border: "1px solid #d8b4fe",
+    borderRadius: 8,
+    padding: 12,
+    margin: "12px 0"
+  }}>
+    <p>
+      <strong>Cupón:</strong> GRACIA510
+    </p>
+    <p>
+      <strong>Descuento:</strong>{" "}
+      {(Number(order.discount_cents ?? 0) / 100).toFixed(2)} €
+    </p>
+    <p>
+      <strong>Estado del cupón:</strong>{" "}
+      {order.coupon_reservation_status === "reserved"
+        ? "Reservado"
+        : order.coupon_reservation_status === "redeemed"
+        ? "Utilizado"
+        : order.coupon_reservation_status === "cancelled"
+        ? "Liberado"
+        : "Sin reserva"}
+    </p>
+
+    {order.payment_status === "pending" &&
+      order.coupon_reservation_status === "reserved" && (
+        <button
+          onClick={() => releaseCoupon(order)}
+          disabled={updatingId === order.id}
+          style={{ ...buttonStyle, background: "#b45309" }}
+        >
+          {updatingId === order.id
+            ? "Liberando..."
+            : "Liberar cupón GRACIA510"}
+        </button>
+      )}
+  </div>
+)}
           {delivered && order.delivered_at && <p><strong>Entregado el:</strong> {new Date(order.delivered_at).toLocaleString("es-ES")}</p>}
           <h3>Productos del pedido</h3>
           {order.items?.length ? order.items.map((item) => <div key={item.id} style={{ borderTop: "1px solid #e5e7eb", padding: "10px 0" }}>
