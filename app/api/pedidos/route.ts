@@ -48,7 +48,37 @@ export async function GET(request: Request) {
       }
       items = result.data ?? [];
     }
-    return NextResponse.json({ orders: (orders ?? []).map((order) => ({ ...order, items: items.filter((item) => item.order_id === order.id) })) });
+    let couponReservations: any[] = [];
+
+if (ids.length) {
+  const result = await access.db
+    .from("coupon_redemptions")
+    .select("order_id, status, code")
+    .in("order_id", ids);
+
+  if (result.error) {
+    console.error("Error consultando reservas de cupones:", result.error);
+    return NextResponse.json(
+      { error: "No se ha podido consultar el estado de los cupones." },
+      { status: 500 }
+    );
+  }
+
+  couponReservations = result.data ?? [];
+}
+    return NextResponse.json({
+  orders: (orders ?? []).map((order) => {
+    const redemption = couponReservations.find(
+      (item) => item.order_id === order.id
+    );
+
+    return {
+      ...order,
+      items: items.filter((item) => item.order_id === order.id),
+      coupon_reservation_status: redemption?.status ?? null,
+    };
+  }),
+});
   } catch (error) {
     console.error("Error en la ruta de pedidos:", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Ha ocurrido un error al consultar los pedidos." }, { status: 500 });
