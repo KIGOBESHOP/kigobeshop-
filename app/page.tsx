@@ -246,7 +246,7 @@ stock: p.stock && typeof p.stock === "object" ? p.stock : {},
     setCustomerData(data);
   };
 
-  const handleCheckoutSubmit = async () => {
+ const handleCheckoutSubmit = async (couponCode: string) => {
     if (checkoutSubmitting.current) return;
     const isPickup = customerData.shippingMethod === "pickup";
 
@@ -284,7 +284,8 @@ if (
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          customer: {
+  couponCode,
+  customer: {
             name: customerData.name.trim(),
             surname: customerData.surname.trim(),
             email: customerData.email.trim(),
