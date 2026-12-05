@@ -26,6 +26,9 @@ type Order = {
   total_cents?: number | null;
   payment_status?: string | null;
   pickup_status?: "pending" | "delivered" | null;
+    coupon_code?: string | null;
+  discount_cents?: number | null;
+  coupon_reservation_status?: string | null;
   delivered_at?: string | null;
   items?: Item[];
 };
@@ -101,7 +104,48 @@ export default function PedidosPage() {
       setMessage(error instanceof Error ? error.message : "Error al actualizar la entrega.");
     } finally { setUpdatingId(null); }
   }
+  async function releaseCoupon(order: Order) {
+    const number = String(order.id).slice(0, 8).toUpperCase();
 
+    if (!window.confirm(
+      `¿Has comprobado en CECA que el pedido #${number} no se ha cobrado? Si es así, ¿quieres liberar GRACIA510?`
+    )) return;
+
+    setUpdatingId(order.id);
+    setMessage("");
+
+    try {
+      const accessToken = await token();
+
+      const response = await fetch("/api/pedidos", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "release-coupon",
+          orderId: String(order.id),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "No se ha podido liberar el cupón.");
+      }
+
+      setMessage("Cupón GRACIA510 liberado correctamente.");
+      await loadOrders();
+
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Error al liberar el cupón."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
   async function testGLS() {
     if (!window.confirm("Vas a enviar una expedición de prueba a GLS con datos ficticios. ¿GLS ha confirmado que no generará cargos ni recogidas reales?")) return;
     setGlsLoading(true); setGlsMessage("");
