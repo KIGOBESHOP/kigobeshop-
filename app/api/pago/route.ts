@@ -115,7 +115,12 @@ const missing = [
 
     const body = await request.json();
     const customer = body.customer;
-    const items = body.items;
+const items = body.items;
+
+const couponCode =
+  typeof body.couponCode === "string"
+    ? body.couponCode.trim().toUpperCase()
+    : "";
 
     const shippingMethod = customer?.shippingMethod;
 
@@ -255,10 +260,55 @@ if (
         { status: 400 }
       );
     }
-// Subtotal de productos, sin transporte.
+
+// Subtotal original de productos, sin transporte.
 const subtotalCents = totalCents;
 
-// Calcular el coste del envío en el servidor.
+// Validar el código introducido.
+if (couponCode && couponCode !== "GRACIA510") {
+  return NextResponse.json(
+    { error: "El código de descuento no es válido." },
+    { status: 400 }
+  );
+}
+
+// Comprobar que el cliente ya realizó una compra pagada.
+if (couponCode === "GRACIA510") {
+  const { data: previousOrder, error: previousOrderError } =
+    await supabase
+      .from("orders")
+      .select("id")
+      .ilike("customer_email", customer.email.trim())
+      .eq("payment_status", "paid")
+      .limit(1)
+      .maybeSingle();
+
+  if (previousOrderError) {
+    console.error("Error comprobando compras anteriores:", previousOrderError);
+    return NextResponse.json(
+      { error: "No se ha podido comprobar si puedes utilizar el cupón." },
+      { status: 500 }
+    );
+  }
+
+  if (!previousOrder) {
+    return NextResponse.json(
+      { error: "GRACIA510 es válido para tu segunda compra. Primero debes completar una compra." },
+      { status: 400 }
+    );
+  }
+}
+
+// Calcular el descuento del 10 % sobre los productos.
+const discountCents =
+  couponCode === "GRACIA510"
+    ? Math.round(subtotalCents * 0.10)
+    : 0;
+
+// Subtotal después del descuento.
+const discountedSubtotalCents = subtotalCents - discountCents;
+
+// El envío gratuito se calcula sobre el subtotal ORIGINAL.
 let shippingCostCents = 0;
 
 if (shippingMethod === "standard") {
@@ -270,7 +320,8 @@ if (shippingMethod === "standard") {
 }
 
 // Total final que recibirá CECA.
-totalCents = subtotalCents + shippingCostCents;
+totalCents = discountedSubtotalCents + shippingCostCents;
+
     const amount = String(totalCents);
     
     const operation = Math.floor(100000000000 + Math.random() * 900000000000).toString();
@@ -328,6 +379,8 @@ shipping_method: shippingMethod,
 subtotal_cents: subtotalCents,
 shipping_cost_cents: shippingCostCents,
 total_cents: totalCents,
+coupon_code: couponCode || null,
+discount_cents: discountCents,
         currency: "EUR",
         payment_status: "pending",
         payment_reference: operation,
@@ -373,7 +426,35 @@ total_cents: totalCents,
         { status: 500 }
       );
     }
+// Reservar el cupón GRACIA510 para este pedido.
+if (couponCode === "GRACIA510") {
+  const { data: couponReservation, error: couponError } =
+    await supabase.rpc("reserve_gracia510", {
+      p_email: customer.email.trim(),
+      p_order_id: order.id,
+      p_discount_cents: discountCents,
+    });
 
+  if (couponError || couponReservation?.ok !== true) {
+    console.error(
+      "Error reservando GRACIA510:",
+      couponError ?? couponReservation
+    );
+
+    await supabase
+      .from("orders")
+      .delete()
+      .eq("id", order.id)
+      .eq("payment_status", "pending");
+
+    return NextResponse.json(
+      {
+        error: "No se ha podido reservar el cupón. No se ha iniciado el pago.",
+      },
+      { status: 400 }
+    );
+  }
+}
     // Aviso por correo: pedido pendiente de confirmación del pago.
     const resendApiKey = process.env.RESEND_API_KEY;
 
