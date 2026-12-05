@@ -1,6 +1,6 @@
 
 "use client";
-
+import { useState } from "react";
 type CustomerData = {
   name: string;
   surname: string;
@@ -19,7 +19,7 @@ type CheckoutFormProps = {
   subtotal?: number;
   onChange: (data: CustomerData) => void;
   onClose: () => void;
-  onSubmit: () => void;
+ onSubmit: (couponCode: string) => void;
 };
 
 export default function CheckoutForm({
@@ -41,7 +41,7 @@ export default function CheckoutForm({
 
   const isPickup = data.shippingMethod === "pickup";
   const isFreeStandard = subtotal >= 50;
-
+const [couponCode, setCouponCode] = useState("");
   return (
     <div className="checkoutOverlay">
       <div className="checkoutModal">
@@ -211,7 +211,22 @@ export default function CheckoutForm({
               <p>Al continuar, accederás a la pasarela segura para introducir los datos de tu tarjeta.</p>
             </div>
           </div>
+{/* Código de descuento */}
+<div className="checkoutSection">
+  <h3>Código de descuento</h3>
+  <p>¿Tienes tu tarjeta de segunda compra? Introduce aquí tu código.</p>
 
+  <input
+    type="text"
+    placeholder="Introduce tu código"
+    value={couponCode}
+    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+    maxLength={30}
+    autoComplete="off"
+  />
+
+  <small>GRACIA510 · 10 % de descuento en productos.</small>
+</div>
           {/* 05. Condiciones legales */}
           <div className="checkoutSection">
             <h3>05. Condiciones legales</h3>
@@ -256,7 +271,7 @@ export default function CheckoutForm({
             <button
               type="button"
               className="checkoutContinue"
-              onClick={onSubmit}
+             onClick={() => onSubmit(couponCode.trim())}
               style={{ width: "100%", padding: "12px", cursor: "pointer" }}
             >
               Continuar al pago seguro
