@@ -55,27 +55,108 @@ export async function GET(request: Request) {
   }
 }
 
+
 export async function PATCH(request: Request) {
   try {
     const access = await authorize(request);
     if (access instanceof Response) return access;
+
     const body = await request.json();
     const orderId = body?.orderId;
-    const status = body?.pickup_status;
-    if ((typeof orderId !== "string" && typeof orderId !== "number") || !["pending", "delivered"].includes(status)) {
-      return NextResponse.json({ error: "Datos de actualización no válidos." }, { status: 400 });
+
+    if (typeof orderId !== "string" || !orderId.trim()) {
+      return NextResponse.json(
+        { error: "El identificador del pedido no es válido." },
+        { status: 400 }
+      );
     }
+
+    // Liberación manual del cupón GRACIA510.
+    if (body?.action === "release-coupon") {
+      const { data, error } = await access.db.rpc(
+        "release_gracia510_manual",
+        { p_order_id: orderId }
+      );
+
+      if (error) {
+        console.error("Error liberando GRACIA510:", error);
+        return NextResponse.json(
+          { error: "No se ha podido liberar el cupón." },
+          { status: 500 }
+        );
+      }
+
+      if (data?.ok !== true) {
+        const messages: Record<string, string> = {
+          order_not_found: "No se encuentra el pedido.",
+          order_not_pending: "El pedido ya no está pendiente de pago.",
+          coupon_not_found: "Este pedido no tiene el cupón GRACIA510.",
+          reservation_not_active: "La reserva ya no está activa.",
+        };
+
+        return NextResponse.json(
+          {
+            error: messages[data?.error] || "No se puede liberar este cupón.",
+          },
+          { status: 400 }
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        message: "Cupón GRACIA510 liberado correctamente.",
+      });
+    }
+
+    // Mantener la función actual de recogidas en tienda.
+    const status = body?.pickup_status;
+
+    if (!["pending", "delivered"].includes(status)) {
+      return NextResponse.json(
+        { error: "Datos de actualización no válidos." },
+        { status: 400 }
+      );
+    }
+
     const values = status === "delivered"
-      ? { pickup_status: "delivered", delivered_at: new Date().toISOString() }
-      : { pickup_status: "pending", delivered_at: null };
-    const { data, error } = await access.db.from("orders").update(values).eq("id", orderId).select("*").single();
+      ? {
+          pickup_status: "delivered",
+          delivered_at: new Date().toISOString(),
+        }
+      : {
+          pickup_status: "pending",
+          delivered_at: null,
+        };
+
+    const { data, error } = await access.db
+      .from("orders")
+      .update(values)
+      .eq("id", orderId)
+      .select("*")
+      .single();
+
     if (error) {
       console.error("Error actualizando entrega:", error);
-      return NextResponse.json({ error: "No se ha podido actualizar la entrega. Comprueba que las columnas pickup_status y delivered_at existan en Supabase." }, { status: 500 });
+      return NextResponse.json(
+        {
+          error: "No se ha podido actualizar la entrega. Comprueba que las columnas pickup_status y delivered_at existan en Supabase.",
+        },
+        { status: 500 }
+      );
     }
+
     return NextResponse.json({ order: data });
+
   } catch (error) {
     console.error("Error actualizando pedido:", error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Ha ocurrido un error al actualizar el pedido." }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: error instanceof Error
+          ? error.message
+          : "Ha ocurrido un error al actualizar el pedido.",
+      },
+      { status: 500 }
+    );
   }
 }
+
