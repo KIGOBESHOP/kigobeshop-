@@ -231,7 +231,7 @@ export default function ManualSalesPage() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Ticket ${escapeHtml(sale.ticket_number)}</title>
         <style>
-          @page { size: 58mm auto; margin: 0; }
+          @page { size: 58mm 200mm; margin: 0; }
           * { box-sizing: border-box; }
           body { width: 58mm; margin: 0; padding: 3mm; color: #000; background: #fff; font: 11px Arial, sans-serif; }
           header, footer { text-align: center; }
