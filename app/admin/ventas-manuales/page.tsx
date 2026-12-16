@@ -389,8 +389,11 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
           {loading ? "Actualizando..." : "🔄 Actualizar productos y stock"}
         </button>
 
-        <div style={cardStyle}>
+        <div id="formulario-anadir-producto" style={cardStyle}>
           <h2>➕ Añadir producto a la venta</h2>
+          <p style={{ marginTop: 0, color: "#6b21a8" }}>
+            Puedes añadir varias prendas: selecciona un producto, pulsa «Añadir a la venta» y repite el proceso para cada prenda.
+          </p>
 
           <label style={labelStyle}>Producto</label>
 
@@ -516,6 +519,18 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
                 </button>
               </div>
             ))}
+
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById("formulario-anadir-producto")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              style={{ ...buttonStyle, width: "100%", background: "#9333ea" }}
+            >
+              ➕ AÑADIR OTRA PRENDA
+            </button>
 
             <h2 style={{ textAlign: "right" }}>
               TOTAL: {total.toFixed(2)} €
