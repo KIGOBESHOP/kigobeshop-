@@ -200,6 +200,82 @@ export default function ManualSalesPage() {
     0
   );
 
+  function escapeHtml(value: unknown) {
+    return String(value ?? "").replace(/[&<>"']/g, (character) => {
+      const entities: Record<string, string> = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      };
+      return entities[character];
+    });
+  }
+
+  function fillAndPrintTicket(printWindow: Window, sale: any) {
+    const items = (sale.items || []).map((item: SaleItem) => `
+      <div class="item">
+        <strong>${escapeHtml(item.name)}</strong>
+        <div>${escapeHtml(item.color)} · Talla ${escapeHtml(item.size)}</div>
+        <div>${Number(item.quantity)} × ${Number(item.price).toFixed(2)} €</div>
+        <div class="subtotal">${(Number(item.quantity) * Number(item.price)).toFixed(2)} €</div>
+      </div>
+    `).join("");
+
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html>
+      <html lang="es">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Ticket ${escapeHtml(sale.ticket_number)}</title>
+        <style>
+          @page { size: 58mm auto; margin: 0; }
+          * { box-sizing: border-box; }
+          body { width: 58mm; margin: 0; padding: 3mm; color: #000; background: #fff; font: 11px Arial, sans-serif; }
+          header, footer { text-align: center; }
+          h1 { font-size: 17px; margin: 0 0 5px; }
+          h2 { font-size: 16px; margin: 12px 0; }
+          p { margin: 5px 0; }
+          hr { border: 0; border-top: 1px dashed #000; margin: 9px 0; }
+          .item { margin: 9px 0; }
+          .subtotal { text-align: right; }
+          @media screen { body { margin: 12px auto; box-shadow: 0 0 8px #bbb; } }
+        </style>
+      </head>
+      <body>
+        <header><h1>KIGOBESHOP</h1><p>💜 Gracias por tu compra 💜</p></header>
+        <p>Ticket Nº ${escapeHtml(sale.ticket_number)}</p>
+        <p>${escapeHtml(new Date(sale.created_at).toLocaleString("es-ES"))}</p>
+        ${sale.customer_name ? `<p>Cliente: ${escapeHtml(sale.customer_name)}</p>` : ""}
+        <hr />
+        ${items}
+        <hr />
+        <h2>TOTAL: ${Number(sale.total).toFixed(2)} €</h2>
+        <p>Pago: ${escapeHtml(sale.payment_method)}</p>
+        <hr />
+        <footer><p>¡Gracias por confiar en KigobeShop!</p><p>Esperamos que disfrutes muchísimo de tu compra 💜</p></footer>
+        <script>
+          window.onload = function () {
+            setTimeout(function () { window.focus(); window.print(); }, 350);
+          };
+          window.onafterprint = function () { window.close(); };
+        <\/script>
+      </body>
+      </html>`);
+    printWindow.document.close();
+  }
+
+  function openTicketWindow(sale: any) {
+    const printWindow = window.open("", "_blank", "width=420,height=700");
+    if (!printWindow) {
+      alert("El navegador ha bloqueado la ventana del ticket. Permite las ventanas emergentes para esta página e inténtalo de nuevo.");
+      return;
+    }
+    fillAndPrintTicket(printWindow, sale);
+  }
+
   async function confirmSale() {
     if (cart.length === 0) {
       alert("Añade al menos un producto.");
@@ -216,6 +292,13 @@ export default function ManualSalesPage() {
     );
 
     if (!confirmed) return;
+
+    // Abrimos la ventana desde el clic del usuario para evitar que el navegador bloquee la impresión.
+    const printWindow = window.open("", "_blank", "width=420,height=700");
+    if (!printWindow) {
+      alert("Permite las ventanas emergentes para esta página y vuelve a confirmar la venta.");
+      return;
+    }
 
     setLoading(true);
 
@@ -317,7 +400,8 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
         }
       }
 
-      setSavedSale(sale);
+      fillAndPrintTicket(printWindow, sale);
+      setSavedSale(null);
       setCart([]);
       setCustomer("");
       setProductId("");
@@ -332,6 +416,7 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
       alert("¡Venta registrada correctamente! 💜");
     } catch (error: any) {
       console.error(error);
+      if (printWindow && !printWindow.closed) printWindow.close();
       alert(error.message || "No se pudo completar la venta.");
     }
 
@@ -349,10 +434,6 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
   });
   const totalToday = salesToday.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
   const totalThisMonth = salesThisMonth.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
-
-  function printTicket() {
-    window.print();
-  }
 
   if (checking) {
     return <main style={{ padding: 24 }}>Comprobando sesión...</main>;
@@ -609,73 +690,13 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
                   </div>
                 ))}
               </div>
-              <button onClick={() => setSavedSale(sale)} style={buttonStyle}>
+              <button onClick={() => openTicketWindow(sale)} style={buttonStyle}>
                 🧾 Ver ticket / imprimir
               </button>
             </div>
           ))
         )}
       </div>
-
-      {savedSale && (
-        <div className="no-print" style={{ ...cardStyle, border: "2px solid #a855f7" }}>
-          <h2>🧾 Ticket seleccionado #{savedSale.ticket_number}</h2>
-          <button onClick={printTicket} style={buttonStyle}>🖨️ Imprimir ticket</button>
-          <button onClick={() => setSavedSale(null)} style={{ ...buttonStyle, marginLeft: 10 }}>Cerrar ticket</button>
-        </div>
-      )}
-
-      {savedSale && (
-        <div className="ticket">
-          <div style={{ textAlign: "center" }}>
-            <h2 style={{ marginBottom: 4 }}>KIGOBESHOP</h2>
-            <p>💜 Gracias por tu compra 💜</p>
-          </div>
-
-          <p>Ticket Nº {savedSale.ticket_number}</p>
-
-          <p>
-            {new Date(savedSale.created_at).toLocaleString("es-ES")}
-          </p>
-
-          {savedSale.customer_name && (
-            <p>Cliente: {savedSale.customer_name}</p>
-          )}
-
-          <hr />
-
-          {savedSale.items.map((item: SaleItem, index: number) => (
-            <div key={index} style={{ marginBottom: 10 }}>
-              <strong>{item.name}</strong>
-
-              <div>
-                {item.color} · Talla {item.size}
-              </div>
-
-              <div>
-                {item.quantity} × {item.price.toFixed(2)} €
-              </div>
-
-              <div style={{ textAlign: "right" }}>
-                {(item.quantity * item.price).toFixed(2)} €
-              </div>
-            </div>
-          ))}
-
-          <hr />
-
-          <h2>TOTAL: {Number(savedSale.total).toFixed(2)} €</h2>
-
-          <p>Pago: {savedSale.payment_method}</p>
-
-          <hr />
-
-          <div style={{ textAlign: "center" }}>
-            <p>¡Gracias por confiar en KigobeShop!</p>
-            <p>Esperamos que disfrutes muchísimo de tu compra 💜</p>
-          </div>
-        </div>
-      )}
 
       <style jsx global>{`
         @media print {
@@ -728,6 +749,7 @@ for (let i = 0; i < updatedStockProducts.length; i++) {
     </main>
   );
 }
+
 
 const pageStyle: React.CSSProperties = {
   maxWidth: 850,
