@@ -16,6 +16,8 @@ const subcategoriesByCollection: Record<string, string[]> = {
     "Chalecos",
     "Chalecos de piel",
     "Chaquetas y abrigos",
+    "Vestidos de fiesta",
+     "Vestidos",
     
   ],
   Hombre: [
